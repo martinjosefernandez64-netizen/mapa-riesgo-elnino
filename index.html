@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Red Vial de Santa Fe - Riesgo Climático El Niño</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #1f2937;
+      background: #f3f4f6;
+    }
+
+    #map {
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* Encabezado flotante */
+    .map-header {
+      position: absolute;
+      top: 12px;
+      left: 54px;
+      z-index: 1000;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 12px 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+      max-width: 480px;
+      border-left: 5px solid #d97706;
+    }
+
+    .map-header h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #111827;
+      line-height: 1.25;
+    }
+
+    .map-header p {
+      font-size: 12px;
+      color: #4b5563;
+      margin-top: 4px;
+    }
+
+    /* Leyenda */
+    .legend {
+      background: rgba(255, 255, 255, 0.96);
+      padding: 14px 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+      font-size: 12.5px;
+      line-height: 1.45;
+      min-width: 265px;
+      color: #1f2937;
+    }
+
+    .legend-title {
+      font-weight: 700;
+      font-size: 13px;
+      color: #111827;
+      margin-bottom: 6px;
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 4px;
+    }
+
+    .legend-section {
+      margin-top: 10px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 6px 0;
+    }
+
+    .legend-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .legend-km {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #111827;
+      white-space: nowrap;
+    }
+
+    .legend-note {
+      font-size: 11px;
+      color: #6b7280;
+      margin-top: 8px;
+      border-top: 1px solid #e5e7eb;
+      padding-top: 6px;
+    }
+
+    /* Pop-ups */
+    .popup-card {
+      font-size: 12.5px;
+      line-height: 1.45;
+      min-width: 220px;
+    }
+
+    .popup-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 11px;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+
+    .badge-r5 { background: #9b1c1c; }
+    .badge-r4 { background: #ea580c; }
+    .badge-base { background: #64748b; }
+
+    .popup-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #111827;
+      margin-bottom: 6px;
+    }
+
+    .popup-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .popup-table td {
+      padding: 3px 0;
+      vertical-align: top;
+      border-bottom: 1px solid #f3f4f6;
+    }
+
+    .popup-table td:first-child {
+      font-weight: 600;
+      color: #4b5563;
+      width: 42%;
+      padding-right: 8px;
+    }
+
+    @media (max-width: 640px) {
+      .map-header {
+        left: 12px;
+        right: 12px;
+        top: 10px;
+        max-width: none;
+        padding: 10px 12px;
+      }
+      .leaflet-top.leaflet-left {
+        top: 82px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="map-header">
+    <h1>Red Vial de Santa Fe: Tramos Críticos ante Fenómeno El Niño</h1>
+    <p>Riesgo climático alto (4) y muy alto (5) sobre la red vial clasificada por tipo de calzada</p>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURACIÓN DE RUTAS A ARCHIVOS GEOJSON EN TU REPOSITORIO
+    // =========================================================================
+    const URL_RED_BASE = 'data/red_base.geojson';
+    const URL_RIESGO_CRITICO = 'data/riesgo_critico.geojson';
+
+    // =========================================================================
+    // 2. INICIALIZACIÓN DEL MAPA Y MAPAS BASE (CON DISTRITOS Y DEPARTAMENTOS)
+    // =========================================================================
+    const map = L.map('map', {
+      center: [-30.7, -60.7],
+      zoom: 7,
+      zoomControl: true
+    });
+
+    // Mapa base claro con etiquetas administrativas (Departamentos, Distritos, Localidades)
+    const cartoVoyager = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_labels_under/{z}/{x}/{y}{r}.png',
+      {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 19
+      }
+    ).addTo(map);
+
+    // Mapa base alternativo estándar OSM (muy detallado en límites locales y caminos)
+    const osmStandard = L.tileLayer(
+      'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+      }
+    );
+
+    // =========================================================================
+    // 3. FUNCIONES DE ESTILO Y SIMBOLOGÍA
+    // =========================================================================
+    function normalizarTexto(valor) {
+      return (valor || '').toString().trim().toLowerCase();
+    }
+
+    // Patrón de trazo según tipo constructivo (CLASE)
+    function obtenerDashArray(clase) {
+      const c = normalizarTexto(clase);
+      if (c.includes('natural')) {
+        return '2, 7';       // Puntos: Calzada natural
+      }
+      if (c.includes('mejorado') || c.includes('ripio')) {
+        return '10, 7';      // Líneas discontinuas: Mejorado / ripio
+      }
+      return null;           // Línea continua: Pavimentado / asfalto
+    }
+
+    // Estilo para la red vial de contexto (riesgos 1 a 3 / no segmentada)
+    function estiloRedBase(feature) {
+      const props = feature.properties || {};
+      return {
+        color: '#64748b',    // Gris pizarra neutro para no competir con alertas
+        weight: 2.2,
+        opacity: 0.72,
+        dashArray: obtenerDashArray(props.CLASE),
+        lineCap: normalizarTexto(props.CLASE).includes('natural') ? 'round' : 'butt'
+      };
+    }
+
+    // Estilo para los tramos críticos (riesgo_max 4 y 5)
+    function estiloRiesgoCritico(feature) {
+      const props = feature.properties || {};
+      const riesgo = Number(props.riesgo_max);
+      const esNivel5 = riesgo === 5;
+
+      return {
+        // Nivel 5: Magenta/Púrpura oscuro intenso; Nivel 4: Naranja fuerte de alto contraste
+        color: esNivel5 ? '#9d174d' : '#ea580c',
+        weight: esNivel5 ? 5.5 : 3.8,
+        opacity: 0.95,
+        dashArray: obtenerDashArray(props.CLASE),
+        lineCap: normalizarTexto(props.CLASE).includes('natural') ? 'round' : 'butt'
+      };
+    }
+
+    // =========================================================================
+    // 4. CONSTRUCCIÓN DE POP-UPS (RED BASE Y TRAMOS CRÍTICOS)
+    // =========================================================================
+    function formatearNumero(num) {
+      return Number(num || 0).toLocaleString('es-AR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    function crearPopupHTML(props, esCritico) {
+      const riesgo = Number(props.riesgo_max);
+      let badgeHTML = '<span class="popup-badge badge-base">Red vial evaluada (Riesgo 1–3)</span>';
+
+      if (esCritico) {
+        if (riesgo === 5) {
+          badgeHTML = '<span class="popup-badge badge-r5">RIESGO MUY ALTO — NIVEL 5</span>';
+        } else {
+          badgeHTML = '<span class="popup-badge badge-r4">RIESGO ALTO — NIVEL 4</span>';
+        }
+      }
+
+      const nombreRuta = props.NOMBRE ? `Ruta ${props.NOMBRE}` : 'Tramo vial';
+      const longitud = props['LONG. TRAMO'] !== undefined
+        ? `${formatearNumero(props['LONG. TRAMO'])} km`
+        : 'No especificada';
+
+      return `
+        <div class="popup-card">
+          ${badgeHTML}
+          <div class="popup-title">${nombreRuta}</div>
+          <table class="popup-table">
+            <tr>
+              <td>Departamento:</td>
+              <td>${props.DEPARTAMEN || '—'}</td>
+            </tr>
+            <tr>
+              <td>Jurisdicción:</td>
+              <td>${props.JURISDICCI || '—'}</td>
+            </tr>
+            <tr>
+              <td>Calzada:</td>
+              <td>${props.CLASE || '—'}</td>
+            </tr>
+            ${esCritico ? `
+            <tr>
+              <td>Longitud tramo:</td>
+              <td>${longitud}</td>
+            </tr>` : ''}
+            ${props.OBSERVACIO ? `
+            <tr>
+              <td>Referencia:</td>
+              <td>${props.OBSERVACIO}</td>
+            </tr>` : ''}
+          </table>
+        </div>
+      `;
+    }
+
+    function configurarEventosCapa(feature, layer, esCritico) {
+      const props = feature.properties || {};
+      layer.bindPopup(crearPopupHTML(props, esCritico));
+
+      // Resaltado sutil al pasar el cursor
+      layer.on({
+        mouseover: function (e) {
+          const target = e.target;
+          target.setStyle({
+            weight: (esCritico ? (Number(props.riesgo_max) === 5 ? 7.5 : 5.8) : 4.2),
+            opacity: 1
+          });
+          if (!L.Browser.ie && !L.Browser.opera && !L.Browser.edge) {
+            target.bringToFront();
+          }
+        },
+        mouseout: function (e) {
+          if (esCritico && capaCritica) {
+            capaCritica.resetStyle(e.target);
+          } else if (!esCritico && capaBase) {
+            capaBase.resetStyle(e.target);
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 5. CARGA DE DATOS GEOJSON Y CÁLCULO DE KM PARA LEYENDA
+    // =========================================================================
+    let capaBase = null;
+    let capaCritica = null;
+    const controlCapas = L.control.layers(
+      {
+        'Mapa Administrativo Claro (CARTO)': cartoVoyager,
+        'OpenStreetMap Detallado': osmStandard
+      },
+      {},
+      { collapsed: true, position: 'topright' }
+    ).addTo(map);
+
+    Promise.all([
+      fetch(URL_RED_BASE).then(r => r.json()),
+      fetch(URL_RIESGO_CRITICO).then(r => r.json())
+    ])
+      .then(([geojsonBase, geojsonCritico]) => {
+        // 1) Cargar Red Vial Base (Contexto)
+        capaBase = L.geoJSON(geojsonBase, {
+          style: estiloRedBase,
+          onEachFeature: (feature, layer) => configurarEventosCapa(feature, layer, false)
+        }).addTo(map);
+
+        // 2) Cargar Tramos Críticos (Niveles 4 y 5) por encima
+        capaCritica = L.geoJSON(geojsonCritico, {
+          style: estiloRiesgoCritico,
+          onEachFeature: (feature, layer) => configurarEventosCapa(feature, layer, true)
+        }).addTo(map);
+
+        // Registrar ambas capas en el selector de capas
+        controlCapas.addOverlay(capaCritica, 'Tramos críticos (Niveles 4 y 5)');
+        controlCapas.addOverlay(capaBase, 'Red vial base (Contexto)');
+
+        // Ajustar encuadre inicial a los datos cargados
+        const bounds = capaBase.getBounds();
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [20, 20] });
+        }
+
+        // Calcular kilómetros totales por categoría de riesgo desde los GeoJSON
+        let kmNivel4 = 0;
+        let kmNivel5 = 0;
+        let kmBase = 0;
+
+        (geojsonCritico.features || []).forEach(f => {
+          const p = f.properties || {};
+          const km = Number(p['LONG. TRAMO']) || 0;
+          if (Number(p.riesgo_max) === 5) kmNivel5 += km;
+          else if (Number(p.riesgo_max) === 4) kmNivel4 += km;
+        });
+
+        (geojsonBase.features || []).forEach(f => {
+          const p = f.properties || {};
+          const km = Number(p['LONG. TRAMO']) || 0;
+          kmBase += km;
+        });
+
+        agregarLeyenda({ kmNivel4, kmNivel5, kmBase });
+      })
+      .catch(err => {
+        console.error('Error cargando los GeoJSON:', err);
+        alert('No se pudieron cargar los archivos GeoJSON. Verifica las rutas en data/.');
+      });
+
+    // =========================================================================
+    // 6. LEYENDA DINÁMICA (KM POR RIESGO + TIPO CONSTRUCTIVO DE CALZADA)
+    // =========================================================================
+    function agregarLeyenda({ kmNivel4, kmNivel5, kmBase }) {
+      const legend = L.control({ position: 'bottomright' });
+
+      legend.onAdd = function () {
+        const div = L.DomUtil.create('div', 'legend');
+
+        const textoKmBase = kmBase > 0
+          ? `${formatearNumero(kmBase)} km`
+          : 'Red de contexto';
+
+        div.innerHTML = `
+          <div class="legend-title">Nivel de Riesgo Climático</div>
+
+          <div class="legend-item">
+            <div class="legend-left">
+              <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#9d174d" stroke-width="5"/></svg>
+              <span>Riesgo Muy Alto (Nivel 5)</span>
+            </div>
+            <span class="legend-km">${formatearNumero(kmNivel5)} km</span>
+          </div>
+
+          <div class="legend-item">
+            <div class="legend-left">
+              <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#ea580c" stroke-width="4"/></svg>
+              <span>Riesgo Alto (Nivel 4)</span>
+            </div>
+            <span class="legend-km">${formatearNumero(kmNivel4)} km</span>
+          </div>
+
+          <div class="legend-item">
+            <div class="legend-left">
+              <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#64748b" stroke-width="2.5"/></svg>
+              <span>Riesgo Bajo / Moderado (1–3)</span>
+            </div>
+            <span class="legend-km">${textoKmBase}</span>
+          </div>
+
+          <div class="legend-section">
+            <div class="legend-title">Tipo Constructivo de Calzada</div>
+
+            <div class="legend-item">
+              <div class="legend-left">
+                <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#374151" stroke-width="3"/></svg>
+                <span>Pavimentado / Asfalto</span>
+              </div>
+            </div>
+
+            <div class="legend-item">
+              <div class="legend-left">
+                <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#374151" stroke-width="3" stroke-dasharray="8,5"/></svg>
+                <span>Mejorado / Ripio</span>
+              </div>
+            </div>
+
+            <div class="legend-item">
+              <div class="legend-left">
+                <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#374151" stroke-width="3" stroke-dasharray="2,6" stroke-linecap="round"/></svg>
+                <span>Calzada natural</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="legend-note">
+            Haga clic sobre cualquier tramo para ver detalles operativos.
+          </div>
+        `;
+        return div;
+      };
+
+      legend.addTo(map);
+    }
+  </script>
+</body>
+</html>
