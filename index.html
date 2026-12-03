@@ -23,12 +23,13 @@
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       color: #1f2937;
-      background: #f3f4f6;
+      background: #f8fafc;
     }
 
     #map {
       width: 100vw;
       height: 100vh;
+      background: #f8fafc;
     }
 
     /* Encabezado flotante */
@@ -129,9 +130,8 @@
       margin-bottom: 6px;
     }
 
-    .badge-r5 { background: #9b1c1c; }
+    .badge-r5 { background: #9d174d; }
     .badge-r4 { background: #ea580c; }
-    .badge-base { background: #64748b; }
 
     .popup-title {
       font-size: 14px;
@@ -196,7 +196,7 @@
     const URL_RIESGO_CRITICO = 'data/riesgo_critico.geojson';
 
     // =========================================================================
-    // 2. INICIALIZACIÓN DEL MAPA Y MAPAS BASE (CON DISTRITOS Y DEPARTAMENTOS)
+    // 2. INICIALIZACIÓN DEL MAPA Y MAPAS BASE (SIN API KEY)
     // =========================================================================
     const map = L.map('map', {
       center: [-30.7, -60.7],
@@ -204,22 +204,21 @@
       zoomControl: true
     });
 
-    // Mapa base claro con etiquetas administrativas (Departamentos, Distritos, Localidades)
-    const cartoVoyager = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_labels_under/{z}/{x}/{y}{r}.png',
+    const osmStandard = L.tileLayer(
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       {
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 19
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+        opacity: 0.72
       }
     ).addTo(map);
 
-    // Mapa base alternativo estándar OSM (muy detallado en límites locales y caminos)
-    const osmStandard = L.tileLayer(
-      'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    const esriStreet = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19,
+        opacity: 0.8
       }
     );
 
@@ -242,26 +241,25 @@
       return null;           // Línea continua: Pavimentado / asfalto
     }
 
-    // Estilo para la red vial de contexto (riesgos 1 a 3 / no segmentada)
+    // Estilo para la red vial de contexto (sin pop-up ni interactividad)
     function estiloRedBase(feature) {
       const props = feature.properties || {};
       return {
-        color: '#64748b',    // Gris pizarra neutro para no competir con alertas
+        color: '#64748b',
         weight: 2.2,
         opacity: 0.72,
         dashArray: obtenerDashArray(props.CLASE),
-        lineCap: normalizarTexto(props.CLASE).includes('natural') ? 'round' : 'butt'
+        lineCap: normalizarTexto(props.CLASE).includes('natural') ? 'round' : 'butt',
+        interactive: false
       };
     }
 
     // Estilo para los tramos críticos (riesgo_max 4 y 5)
     function estiloRiesgoCritico(feature) {
       const props = feature.properties || {};
-      const riesgo = Number(props.riesgo_max);
-      const esNivel5 = riesgo === 5;
+      const esNivel5 = Number(props.riesgo_max) === 5;
 
       return {
-        // Nivel 5: Magenta/Púrpura oscuro intenso; Nivel 4: Naranja fuerte de alto contraste
         color: esNivel5 ? '#9d174d' : '#ea580c',
         weight: esNivel5 ? 5.5 : 3.8,
         opacity: 0.95,
@@ -271,7 +269,7 @@
     }
 
     // =========================================================================
-    // 4. CONSTRUCCIÓN DE POP-UPS (RED BASE Y TRAMOS CRÍTICOS)
+    // 4. CONSTRUCCIÓN DE POP-UPS (SOLO TRAMOS CRÍTICOS)
     // =========================================================================
     function formatearNumero(num) {
       return Number(num || 0).toLocaleString('es-AR', {
@@ -280,17 +278,11 @@
       });
     }
 
-    function crearPopupHTML(props, esCritico) {
-      const riesgo = Number(props.riesgo_max);
-      let badgeHTML = '<span class="popup-badge badge-base">Red vial evaluada (Riesgo 1–3)</span>';
-
-      if (esCritico) {
-        if (riesgo === 5) {
-          badgeHTML = '<span class="popup-badge badge-r5">RIESGO MUY ALTO — NIVEL 5</span>';
-        } else {
-          badgeHTML = '<span class="popup-badge badge-r4">RIESGO ALTO — NIVEL 4</span>';
-        }
-      }
+    function crearPopupCriticoHTML(props) {
+      const esNivel5 = Number(props.riesgo_max) === 5;
+      const badgeHTML = esNivel5
+        ? '<span class="popup-badge badge-r5">RIESGO MUY ALTO — NIVEL 5</span>'
+        : '<span class="popup-badge badge-r4">RIESGO ALTO — NIVEL 4</span>';
 
       const nombreRuta = props.NOMBRE ? `Ruta ${props.NOMBRE}` : 'Tramo vial';
       const longitud = props['LONG. TRAMO'] !== undefined
@@ -314,11 +306,10 @@
               <td>Calzada:</td>
               <td>${props.CLASE || '—'}</td>
             </tr>
-            ${esCritico ? `
             <tr>
               <td>Longitud tramo:</td>
               <td>${longitud}</td>
-            </tr>` : ''}
+            </tr>
             ${props.OBSERVACIO ? `
             <tr>
               <td>Referencia:</td>
@@ -329,16 +320,17 @@
       `;
     }
 
-    function configurarEventosCapa(feature, layer, esCritico) {
+    function configurarEventosCritico(feature, layer) {
       const props = feature.properties || {};
-      layer.bindPopup(crearPopupHTML(props, esCritico));
+      const esNivel5 = Number(props.riesgo_max) === 5;
 
-      // Resaltado sutil al pasar el cursor
+      layer.bindPopup(crearPopupCriticoHTML(props));
+
       layer.on({
         mouseover: function (e) {
           const target = e.target;
           target.setStyle({
-            weight: (esCritico ? (Number(props.riesgo_max) === 5 ? 7.5 : 5.8) : 4.2),
+            weight: esNivel5 ? 7.5 : 5.8,
             opacity: 1
           });
           if (!L.Browser.ie && !L.Browser.opera && !L.Browser.edge) {
@@ -346,27 +338,28 @@
           }
         },
         mouseout: function (e) {
-          if (esCritico && capaCritica) {
-            capaCritica.resetStyle(e.target);
-          } else if (!esCritico && capaBase) {
-            capaBase.resetStyle(e.target);
+          const capaObjetivo = esNivel5 ? capaRiesgo5 : capaRiesgo4;
+          if (capaObjetivo) {
+            capaObjetivo.resetStyle(e.target);
           }
         }
       });
     }
 
     // =========================================================================
-    // 5. CARGA DE DATOS GEOJSON Y CÁLCULO DE KM PARA LEYENDA
+    // 5. CARGA DE DATOS GEOJSON, CAPAS ACTIVABLES Y CÁLCULO DE KM (4 Y 5)
     // =========================================================================
     let capaBase = null;
-    let capaCritica = null;
+    let capaRiesgo4 = null;
+    let capaRiesgo5 = null;
+
     const controlCapas = L.control.layers(
       {
-        'Mapa Administrativo Claro (CARTO)': cartoVoyager,
-        'OpenStreetMap Detallado': osmStandard
+        'OpenStreetMap': osmStandard,
+        'Esri World Street Map': esriStreet
       },
       {},
-      { collapsed: true, position: 'topright' }
+      { collapsed: false, position: 'topright' }
     ).addTo(map);
 
     Promise.all([
@@ -374,47 +367,60 @@
       fetch(URL_RIESGO_CRITICO).then(r => r.json())
     ])
       .then(([geojsonBase, geojsonCritico]) => {
-        // 1) Cargar Red Vial Base (Contexto)
+        // 1) Cargar Red Vial Base (sin pop-up)
         capaBase = L.geoJSON(geojsonBase, {
           style: estiloRedBase,
-          onEachFeature: (feature, layer) => configurarEventosCapa(feature, layer, false)
+          interactive: false
         }).addTo(map);
 
-        // 2) Cargar Tramos Críticos (Niveles 4 y 5) por encima
-        capaCritica = L.geoJSON(geojsonCritico, {
-          style: estiloRiesgoCritico,
-          onEachFeature: (feature, layer) => configurarEventosCapa(feature, layer, true)
-        }).addTo(map);
+        // 2) Separar features de Nivel 4 y Nivel 5 para activar/desactivar por separado
+        const featuresNivel4 = (geojsonCritico.features || []).filter(
+          f => Number((f.properties || {}).riesgo_max) === 4
+        );
+        const featuresNivel5 = (geojsonCritico.features || []).filter(
+          f => Number((f.properties || {}).riesgo_max) === 5
+        );
 
-        // Registrar ambas capas en el selector de capas
-        controlCapas.addOverlay(capaCritica, 'Tramos críticos (Niveles 4 y 5)');
+        capaRiesgo4 = L.geoJSON(
+          { type: 'FeatureCollection', features: featuresNivel4 },
+          {
+            style: estiloRiesgoCritico,
+            onEachFeature: configurarEventosCritico
+          }
+        ).addTo(map);
+
+        capaRiesgo5 = L.geoJSON(
+          { type: 'FeatureCollection', features: featuresNivel5 },
+          {
+            style: estiloRiesgoCritico,
+            onEachFeature: configurarEventosCritico
+          }
+        ).addTo(map);
+
+        // Registrar capas activables/desactivables en el control de capas
+        controlCapas.addOverlay(capaRiesgo5, 'Riesgo Muy Alto (Nivel 5)');
+        controlCapas.addOverlay(capaRiesgo4, 'Riesgo Alto (Nivel 4)');
         controlCapas.addOverlay(capaBase, 'Red vial base (Contexto)');
 
-        // Ajustar encuadre inicial a los datos cargados
+        // Ajustar encuadre inicial
         const bounds = capaBase.getBounds();
         if (bounds.isValid()) {
           map.fitBounds(bounds, { padding: [20, 20] });
         }
 
-        // Calcular kilómetros totales por categoría de riesgo desde los GeoJSON
+        // Calcular kilómetros únicamente para niveles 4 y 5
         let kmNivel4 = 0;
         let kmNivel5 = 0;
-        let kmBase = 0;
 
-        (geojsonCritico.features || []).forEach(f => {
-          const p = f.properties || {};
-          const km = Number(p['LONG. TRAMO']) || 0;
-          if (Number(p.riesgo_max) === 5) kmNivel5 += km;
-          else if (Number(p.riesgo_max) === 4) kmNivel4 += km;
+        featuresNivel4.forEach(f => {
+          kmNivel4 += Number((f.properties || {})['LONG. TRAMO']) || 0;
         });
 
-        (geojsonBase.features || []).forEach(f => {
-          const p = f.properties || {};
-          const km = Number(p['LONG. TRAMO']) || 0;
-          kmBase += km;
+        featuresNivel5.forEach(f => {
+          kmNivel5 += Number((f.properties || {})['LONG. TRAMO']) || 0;
         });
 
-        agregarLeyenda({ kmNivel4, kmNivel5, kmBase });
+        agregarLeyenda({ kmNivel4, kmNivel5 });
       })
       .catch(err => {
         console.error('Error cargando los GeoJSON:', err);
@@ -422,17 +428,13 @@
       });
 
     // =========================================================================
-    // 6. LEYENDA DINÁMICA (KM POR RIESGO + TIPO CONSTRUCTIVO DE CALZADA)
+    // 6. LEYENDA DINÁMICA (KM DE RIESGO 4 Y 5 + TIPO CONSTRUCTIVO DE CALZADA)
     // =========================================================================
-    function agregarLeyenda({ kmNivel4, kmNivel5, kmBase }) {
+    function agregarLeyenda({ kmNivel4, kmNivel5 }) {
       const legend = L.control({ position: 'bottomright' });
 
       legend.onAdd = function () {
         const div = L.DomUtil.create('div', 'legend');
-
-        const textoKmBase = kmBase > 0
-          ? `${formatearNumero(kmBase)} km`
-          : 'Red de contexto';
 
         div.innerHTML = `
           <div class="legend-title">Nivel de Riesgo Climático</div>
@@ -458,7 +460,7 @@
               <svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#64748b" stroke-width="2.5"/></svg>
               <span>Riesgo Bajo / Moderado (1–3)</span>
             </div>
-            <span class="legend-km">${textoKmBase}</span>
+            <span class="legend-km">Contexto</span>
           </div>
 
           <div class="legend-section">
@@ -487,7 +489,7 @@
           </div>
 
           <div class="legend-note">
-            Haga clic sobre cualquier tramo para ver detalles operativos.
+            Haga clic sobre los tramos críticos (4 y 5) para ver detalles.
           </div>
         `;
         return div;
